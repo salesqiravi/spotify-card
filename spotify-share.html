@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <meta name="color-scheme" content="light" />
+    <link rel="icon" href="data:," />
+        <title>Spotify 悬浮卡片</title>
+    <!-- 朋友圈分享卡片信息：标题/简介/缩略图，微信分享时显示 -->
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Spotify：音乐和播客" />
+    <meta property="og:description" content="无广告畅听音乐 · AI 歌单 · 一句话，生成你的理想歌单" />
+    <meta property="og:image" content="https://salesqiravi.github.io/spotify-card/spotify-poster-9x16.png" />
+    <meta name="description" content="无广告畅听音乐 · AI 歌单 · 一句话，生成你的理想歌单" />
+    <style>
+      button { min-height: 2.25rem; }
+      * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+      html, body { margin: 0; padding: 0; }
+      body {
+        font-family: "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", system-ui, -apple-system, sans-serif;
+        background:
+          radial-gradient(60% 45% at 85% 8%, rgba(30, 215, 96, .20), transparent 70%),
+          radial-gradient(55% 40% at 8% 92%, rgba(120, 160, 220, .28), transparent 70%),
+          linear-gradient(160deg, #e3ebf4 0%, #d5e0ec 55%, #c9d8e8 100%);
+        min-height: 100dvh;
+        overflow: hidden;
+        padding-bottom: max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px));
+        user-select: none;
+        -webkit-user-select: none;
+      }
+      /* faint dot grid over the whole backdrop */
+      body::before {
+        content: ""; position: fixed; inset: 0; pointer-events: none;
+        background-image: radial-gradient(rgba(70, 95, 130, .16) 1.1px, transparent 1.2px);
+        background-size: 22px 22px;
+      }
+      .wrap {
+        position: relative; z-index: 1;
+        min-height: 100dvh;
+        display: flex; flex-direction: column; align-items: center; justify-content: center;
+        gap: 10px; padding: 12px 10px 14px;
+      }
+
+      /* ---------- poster stage: one phone screen, 9:16-ish ---------- */
+      .stage {
+        position: relative;
+        width: min(96vw, calc((100dvh - 118px) * 0.511), 500px);
+        aspect-ratio: 9 / 17.6;
+        container-type: inline-size;
+      }
+
+      /* ---------- header ---------- */
+      .head {
+        position: absolute; top: 0.5%; left: 4%; right: 4%;
+        display: flex; align-items: center; gap: 3.4cqw;
+        pointer-events: none;
+      }
+      .logo { width: 13cqw; height: 13cqw; flex: none; filter: drop-shadow(0 6px 14px rgba(20, 160, 70, .35)); }
+      .head h1 {
+        margin: 0; font-size: 9.5cqw; line-height: 1; letter-spacing: .01em;
+        color: #16222e; font-weight: 800;
+      }
+      .head p { margin: 1.2cqw 0 0; font-size: 3.9cqw; color: #4c6076; font-weight: 600; }
+      .wave { margin-left: auto; display: flex; align-items: flex-end; gap: 1.1cqw; height: 9cqw; }
+      .wave i {
+        width: 1.5cqw; border-radius: 2cqw; background: #1db954; display: block;
+        animation: eq 1.15s ease-in-out infinite alternate;
+      }
+      .wave i:nth-child(1) { height: 35%; animation-delay: 0s; }
+      .wave i:nth-child(2) { height: 70%; animation-delay: .18s; }
+      .wave i:nth-child(3) { height: 100%; animation-delay: .36s; }
+      .wave i:nth-child(4) { height: 55%; animation-delay: .54s; }
+      .wave i:nth-child(5) { height: 82%; animation-delay: .72s; }
+      @keyframes eq { from { transform: scaleY(.45); } to { transform: scaleY(1); } }
+
+      /* ---------- floating cards ---------- */
+      .card {
+        position: absolute;
+        transform: translate(var(--x, 0px), var(--y, 0px));
+        touch-action: none;
+        cursor: grab;
+        will-change: transform;
+      }
+      .card.dragging { cursor: grabbing; }
+      .card .inner {
+        background: linear-gradient(165deg, #262626 0%, #1b1b1b 60%, #161616 100%);
+        color: #fff;
+        border-radius: 5.5cqw;
+        box-shadow: 0 5cqw 9cqw rgba(28, 45, 70, .34), 0 1.2cqw 2.6cqw rgba(28, 45, 70, .22), inset 0 1px 0 rgba(255,255,255,.09);
+        padding: 5cqw 5.4cqw;
+        transform: rotate(var(--rot, 0deg));
+        animation: bob var(--dur, 5s) ease-in-out var(--delay, 0s) infinite alternate;
+        transition: box-shadow .25s ease, scale .25s ease;
+      }
+      .card.dragging .inner {
+        animation-play-state: paused;
+        scale: 1.035;
+        box-shadow: 0 9cqw 14cqw rgba(28, 45, 70, .42), 0 2cqw 4cqw rgba(28, 45, 70, .28), inset 0 1px 0 rgba(255,255,255,.12);
+      }
+      body.still .card .inner, body.still .wave i { animation: none; }
+      @keyframes bob {
+        from { transform: rotate(var(--rot, 0deg)) translateY(-1.1cqw); }
+        to   { transform: rotate(var(--rot, 0deg)) translateY(1.3cqw); }
+      }
+
+      /* audiobook card — narrow, top right */
+      .c-audio { top: 10.5%; right: 3%; width: 66%; --rot: 1.4deg; --dur: 4.6s; z-index: 3; }
+      .c-audio .inner { display: flex; align-items: center; gap: 4cqw; padding: 4.4cqw 5cqw; }
+      .ring { width: 15cqw; height: 15cqw; flex: none; }
+      .c-audio h2 { margin: 0; font-size: 5.2cqw; font-weight: 700; }
+      .c-audio p { margin: 1cqw 0 0; font-size: 3.9cqw; color: #b3b3b3; }
+
+      /* premium list — the hero, widest */
+      .c-premium { top: 19%; left: 3%; width: 90%; --rot: -1.1deg; --dur: 5.6s; --delay: .5s; z-index: 2; }
+      .c-premium .inner, .c-ai .inner { padding-top: 4.2cqw; padding-bottom: 4.2cqw; }
+      .c-premium .tag {
+        display: inline-flex; align-items: center; gap: 1.6cqw;
+        font-size: 3.6cqw; font-weight: 700; color: #1ed760; letter-spacing: .06em;
+        margin-bottom: 2.8cqw;
+      }
+      .c-premium .tag::before { content: ""; width: 2cqw; height: 2cqw; border-radius: 50%; background: #1ed760; box-shadow: 0 0 0 1cqw rgba(30,215,96,.22); }
+      .perks {
+        list-style: none; margin: 0; padding: 0;
+        display: grid; grid-template-columns: 1.22fr 1fr; column-gap: 3.6cqw; row-gap: 2.4cqw;
+      }
+      .perks li { display: flex; align-items: center; gap: 2cqw; font-size: 3.75cqw; white-space: nowrap; font-weight: 600; line-height: 1.25; }
+      .perks li.wide { grid-column: 1 / -1; }
+      .perks svg { width: 4.2cqw; height: 4.2cqw; flex: none; }
+      .pill {
+        margin-top: 3.2cqw; border: 1.5px solid rgba(255,255,255,.55); background: transparent; color: #fff;
+        font: inherit; font-size: 4cqw; font-weight: 700;
+        padding: 1.8cqw 5.5cqw; border-radius: 99px; cursor: pointer;
+        transition: background .2s ease, transform .15s ease;
+      }
+      .pill:active { transform: scale(.96); background: rgba(255,255,255,.14); }
+
+      /* AI prompt card — offset right */
+      .c-ai { top: 51%; right: 3%; width: 84%; --rot: 1.1deg; --dur: 5s; --delay: 1s; z-index: 4; }
+      .c-ai .bar { display: flex; align-items: center; margin-bottom: 2.6cqw; }
+      .c-ai .bar span { font-size: 3.9cqw; color: #d9d9d9; }
+      .c-ai .bar strong { margin: 0 auto; font-size: 4.8cqw; transform: translateX(-4cqw); }
+      .c-ai .prompt { margin: 0; font-size: 4cqw; line-height: 1.45; color: #9a9a9a; font-weight: 500; }
+      .c-ai .fine { margin: 2.2cqw 0 0; font-size: 2.9cqw; line-height: 1.45; color: #8a8a8a; }
+      .c-ai .fine u { text-underline-offset: 2px; }
+      .chips { display: flex; flex-wrap: wrap; gap: 2cqw; margin-top: 2.6cqw; }
+      .chip {
+        border: 0; background: #333; color: #fff; font: inherit;
+        font-size: 3.6cqw; font-weight: 600; padding: 1.6cqw 3.4cqw; border-radius: 99px; cursor: pointer;
+        display: inline-flex; align-items: center; gap: 1.6cqw;
+        transition: background .2s ease, transform .15s ease;
+      }
+      .chip:active { transform: scale(.95); background: #1db954; }
+      .chip svg { width: 3.8cqw; height: 3.8cqw; }
+
+      /* app card — bottom, full width, green glow on the button */
+      .c-app { bottom: 0.5%; left: 3%; width: 94%; --rot: -.6deg; --dur: 4.2s; --delay: .25s; z-index: 5; }
+      .c-app .inner { display: flex; align-items: center; gap: 3cqw; padding: 3.8cqw 4.6cqw; }
+      .c-app .logo { width: 12cqw; height: 12cqw; }
+      .c-app h2 { margin: 0; font-size: 4.4cqw; font-weight: 700; white-space: nowrap; }
+      .installed {
+        display: inline-flex; align-items: center; gap: 1.4cqw; margin-top: 1.6cqw;
+        background: #2e2e2e; color: #cfcfcf; font-size: 3.6cqw; font-weight: 600;
+        padding: 1cqw 2.8cqw; border-radius: 2cqw;
+      }
+      .open {
+        margin-left: auto; flex: none; border: 0; cursor: pointer; font: inherit;
+        background: #1ed760; color: #0b2e18; font-size: 4.3cqw; font-weight: 800;
+        padding: 2.6cqw 5.5cqw; border-radius: 99px;
+        box-shadow: 0 0 6cqw rgba(30, 215, 96, .55), 0 2cqw 4cqw rgba(20, 140, 65, .35);
+        transition: transform .15s ease, box-shadow .2s ease;
+      }
+      .open:active { transform: scale(.94); box-shadow: 0 0 9cqw rgba(30, 215, 96, .8); }
+
+      /* ---------- controls ---------- */
+      .controls { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
+      .controls button {
+        border: 1px solid rgba(70, 95, 130, .35); background: rgba(255,255,255,.55);
+        color: #2c4055; font: inherit; font-size: 14px; font-weight: 700;
+        padding: 8px 16px; border-radius: 99px; cursor: pointer; backdrop-filter: blur(6px);
+        transition: background .2s ease, transform .15s ease;
+      }
+      .controls button:active { transform: scale(.95); background: rgba(255,255,255,.9); }
+      .hint { margin: 0; font-size: 13px; color: #55708c; font-weight: 600; }
+
+      .toast {
+        position: fixed; left: 50%; bottom: calc(84px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
+        transform: translate(-50%, 16px); opacity: 0; pointer-events: none; z-index: 50;
+        background: #16222e; color: #fff; font-size: 14px; font-weight: 600;
+        padding: 10px 18px; border-radius: 99px; box-shadow: 0 10px 26px rgba(20,35,55,.35);
+        transition: opacity .25s ease, transform .25s ease; white-space: nowrap;
+      }
+      .toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+      @media (prefers-reduced-motion: reduce) {
+        .card .inner, .wave i { animation: none; }
+      }
+    </style>
+  </head>
+  <body>
+    <div class="wrap">
+      <main class="stage" id="stage" aria-label="Spotify 悬浮卡片海报">
+        <header class="head">
+          <svg class="logo" viewBox="0 0 100 100" aria-hidden="true">
+            <circle cx="50" cy="50" r="48" fill="#1ed760"/>
+            <path d="M24 40c16-5 34-4 50 4" stroke="#111" stroke-width="7" fill="none" stroke-linecap="round"/>
+            <path d="M27 54c13-4 28-3 41 3" stroke="#111" stroke-width="6" fill="none" stroke-linecap="round"/>
+            <path d="M30 67c10-3 22-2 32 2" stroke="#111" stroke-width="5" fill="none" stroke-linecap="round"/>
+          </svg>
+          <div>
+            <h1>Spotify</h1>
+            <p>音乐和播客 · Premium</p>
+          </div>
+          <div class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+        </header>
+
+        <!-- 有声书收听时长 -->
+        <section class="card c-audio" data-card aria-label="有声书收听时长卡片，可拖动">
+          <div class="inner">
+            <svg class="ring" viewBox="0 0 100 100" aria-hidden="true">
+              <circle cx="50" cy="50" r="42" fill="none" stroke="#3a3a3a" stroke-width="7"/>
+              <circle cx="50" cy="50" r="42" fill="none" stroke="#1ed760" stroke-width="7" stroke-linecap="round"
+                      stroke-dasharray="264" stroke-dashoffset="185" transform="rotate(-90 50 50)"/>
+              <path d="M50 38c-5-4-12-5-18-4v30c6-1 13 0 18 4 5-4 12-5 18-4V34c-6-1-13 0-18 4z" fill="none" stroke="#1ed760" stroke-width="4.5" stroke-linejoin="round"/>
+              <path d="M50 38v30" stroke="#1ed760" stroke-width="4.5"/>
+            </svg>
+            <div>
+              <h2>有声书收听时长</h2>
+              <p>追踪你的收听时长</p>
+            </div>
+          </div>
+        </section>
+
+        <!-- Premium 权益清单 -->
+        <section class="card c-premium" data-card aria-label="Premium 权益卡片，可拖动">
+          <div class="inner">
+            <span class="tag">PREMIUM 福利</span>
+            <ul class="perks" id="perks"></ul>
+            <button class="pill" type="button" data-toast="九项福利，全部解锁 ✓">探索福利</button>
+          </div>
+        </section>
+
+        <!-- AI 新提示词 -->
+        <section class="card c-ai" data-card aria-label="AI 歌单提示词卡片，可拖动">
+          <div class="inner">
+            <div class="bar"><span>取消</span><strong>新提示词</strong></div>
+            <p class="prompt">请尽可能详细地描述你心目中的理想歌单。音乐、播客、有声书，你想听的全都有…</p>
+            <p class="fine">你正在向 AI 输入提示，可能发生错误。请勿提供任何敏感数据。<u>进一步了解我们如何管理和分享你的数据</u>。<u>须受使用限制约束</u>。</p>
+            <div class="chips">
+              <button class="chip" type="button" data-toast="歌单设为公开">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.5 2.6 3.8 5.7 3.8 9S14.5 18.4 12 21c-2.5-2.6-3.8-5.7-3.8-9S9.5 5.6 12 3z"/></svg>
+                公开
+              </button>
+              <button class="chip" type="button" data-toast="设置更新频率">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/></svg>
+                设置更新频率
+              </button>
+              <button class="chip" type="button" data-toast="全部替换成新歌单">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+                全部替换
+              </button>
+              <button class="chip" type="button" data-toast="来点灵感 ✨">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M9 18h6M10 21h4M12 3a6 6 0 0 0-4 10.5c.8.7 1 1.5 1 2.5h6c0-1 .2-1.8 1-2.5A6 6 0 0 0 12 3z"/></svg>
+                灵感
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <!-- 应用页 -->
+        <section class="card c-app" data-card aria-label="Spotify 应用卡片，可拖动">
+          <div class="inner">
+            <svg class="logo" viewBox="0 0 100 100" aria-hidden="true">
+              <circle cx="50" cy="50" r="48" fill="#1ed760"/>
+              <path d="M24 40c16-5 34-4 50 4" stroke="#111" stroke-width="7" fill="none" stroke-linecap="round"/>
+              <path d="M27 54c13-4 28-3 41 3" stroke="#111" stroke-width="6" fill="none" stroke-linecap="round"/>
+              <path d="M30 67c10-3 22-2 32 2" stroke="#111" stroke-width="5" fill="none" stroke-linecap="round"/>
+            </svg>
+            <div>
+              <h2>Spotify：音乐和播客</h2>
+              <span class="installed">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M6 4l14 8-14 8z"/></svg>
+                已安装
+              </span>
+            </div>
+            <button class="open" type="button" data-toast="打开 Spotify，开始听歌 🎧">打开</button>
+          </div>
+        </section>
+      </main>
+
+      <div class="controls">
+        <button type="button" id="resetBtn">复位排版</button>
+        <button type="button" id="shuffleBtn">随机散开</button>
+        <button type="button" id="floatBtn" aria-pressed="false">暂停浮动</button>
+      </div>
+      <p class="hint">按住任意卡片，可以拖来拖去 · 松手它还会自己轻轻浮动</p>
+    </div>
+    <div class="toast" id="toast" role="status"></div>
+
+    <script>
+      (function () {
+        var perks = [
+          "无广告畅听音乐", "下载歌曲", "以任何顺序播放歌曲", "高品质音频",
+          "与好友一起实时聆听", "管理听歌队列", "畅听有声书订阅者专享目录",
+          "可随时取消", "观看 MV"
+        ];
+        var check = '<svg viewBox="0 0 24 24" fill="none" stroke="#1ed760" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12.5l5 5L20 6.5"/></svg>';
+        document.getElementById("perks").innerHTML = perks.map(function (t, i) {
+          return '<li' + (i === 6 ? ' class="wide"' : "") + ">" + check + "<span>" + t + "</span></li>";
+        }).join("");
+
+        var stage = document.getElementById("stage");
+        var cards = Array.prototype.slice.call(document.querySelectorAll("[data-card]"));
+        var topZ = 10;
+
+        function setPos(card, x, y) {
+          card._x = x; card._y = y;
+          card.style.setProperty("--x", x + "px");
+          card.style.setProperty("--y", y + "px");
+        }
+        function clampPos(card, x, y) {
+          var s = stage.getBoundingClientRect();
+          var r = card.getBoundingClientRect();
+          var baseLeft = r.left - (card._x || 0), baseTop = r.top - (card._y || 0);
+          var minX = s.left - baseLeft - r.width * 0.35;
+          var maxX = s.right - baseLeft - r.width * 0.65;
+          var minY = s.top - baseTop - r.height * 0.3;
+          var maxY = s.bottom - baseTop - r.height * 0.7;
+          return [
+            Math.max(minX, Math.min(maxX, x)),
+            Math.max(minY, Math.min(maxY, y))
+          ];
+        }
+
+        cards.forEach(function (card) {
+          card._x = 0; card._y = 0;
+          var startX, startY, origX, origY, dragging = false, moved = false;
+
+          card.addEventListener("pointerdown", function (e) {
+            if (e.target.closest("button")) return;
+            dragging = true; moved = false;
+            startX = e.clientX; startY = e.clientY;
+            origX = card._x; origY = card._y;
+            card.setPointerCapture(e.pointerId);
+            card.style.zIndex = ++topZ;
+            card.classList.add("dragging");
+          });
+          card.addEventListener("pointermove", function (e) {
+            if (!dragging) return;
+            var dx = e.clientX - startX, dy = e.clientY - startY;
+            if (Math.abs(dx) + Math.abs(dy) > 4) moved = true;
+            var p = clampPos(card, origX + dx, origY + dy);
+            setPos(card, p[0], p[1]);
+          });
+          function end(e) {
+            if (!dragging) return;
+            dragging = false;
+            card.classList.remove("dragging");
+            if (!moved) { /* a tap just brings it to front */ }
+          }
+          card.addEventListener("pointerup", end);
+          card.addEventListener("pointercancel", end);
+        });
+
+        function animateTo(card, x, y) {
+          var fromX = card._x, fromY = card._y, t0 = null, dur = 520;
+          function step(t) {
+            if (!t0) t0 = t;
+            var k = Math.min(1, (t - t0) / dur);
+            var ease = 1 - Math.pow(1 - k, 3);
+            setPos(card, fromX + (x - fromX) * ease, fromY + (y - fromY) * ease);
+            if (k < 1) requestAnimationFrame(step);
+          }
+          requestAnimationFrame(step);
+          setTimeout(function () { setPos(card, x, y); }, dur + 120);
+        }
+
+        document.getElementById("resetBtn").addEventListener("click", function () {
+          cards.forEach(function (card) { animateTo(card, 0, 0); });
+          showToast("排版已复位");
+        });
+        document.getElementById("shuffleBtn").addEventListener("click", function () {
+          var s = stage.getBoundingClientRect();
+          cards.forEach(function (card) {
+            card.style.zIndex = ++topZ;
+            var x = (Math.random() - 0.5) * s.width * 0.34;
+            var y = (Math.random() - 0.5) * s.height * 0.16;
+            var p = clampPos(card, x, y);
+            animateTo(card, p[0], p[1]);
+          });
+          showToast("散开啦，再拖拖看");
+        });
+        var floatBtn = document.getElementById("floatBtn");
+        floatBtn.addEventListener("click", function () {
+          var still = document.body.classList.toggle("still");
+          floatBtn.textContent = still ? "继续浮动" : "暂停浮动";
+          floatBtn.setAttribute("aria-pressed", still ? "true" : "false");
+        });
+
+        var toast = document.getElementById("toast"), toastTimer = null;
+        function showToast(msg) {
+          toast.textContent = msg;
+          toast.classList.add("show");
+          clearTimeout(toastTimer);
+          toastTimer = setTimeout(function () { toast.classList.remove("show"); }, 1900);
+        }
+        document.querySelectorAll("[data-toast]").forEach(function (btn) {
+          btn.addEventListener("click", function () { showToast(btn.getAttribute("data-toast")); });
+        });
+      })();
+    </script>
+  </body>
+</html>
